@@ -90,17 +90,6 @@ interface CalendarDao {
         sourceEventId: Long
     )
 
-    // 특정 커스텀 일정에 연결된 기록 ID 조회
-    @Query("""
-        SELECT DISTINCT sourceEventId
-        FROM calendar_events
-        WHERE customEventTypeId = :typeId
-        AND isScheduled = 1
-        AND sourceEventId IS NOT NULL
-    """)
-    suspend fun getSourceEventIdsByCustomEventTypeId(
-        typeId: Long
-    ): List<Long>
 
     // 선택한 커스텀 일정으로 생성된 예정 일정만 삭제
     @Query("""
@@ -171,4 +160,9 @@ interface CalendarDao {
 
     @Query("DELETE FROM custom_event_types")
     suspend fun deleteAllCustomEventTypes()
+
+    // [미사용] 실제 기록 삭제 시 그 source를 참조하는 모든 스케줄을 일괄 삭제할 때 사용.
+// 현재 deleteEvent는 단수 버전(deleteScheduledEventBySourceId)을 사용하므로 호출처 없음.
+//    @Query("DELETE FROM calendar_events WHERE isScheduled = 1 AND sourceEventId IN (:sourceIds)")
+//    suspend fun deleteScheduledEventsBySourceIds(sourceIds: List<Long>)
 }

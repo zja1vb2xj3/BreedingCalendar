@@ -53,20 +53,6 @@ class CalendarViewModel(application: Application) :
     private fun observeEvents() {
         viewModelScope.launch {
             dao.getAllEvents().collect { events ->
-
-                events.forEach { event ->
-                    android.util.Log.d(
-                        "CalendarEventDebug",
-                        "id=${event.id}, " +
-                                "date=${event.eventDate}, " +
-                                "name=${event.eventName}, " +
-                                "scheduled=${event.isScheduled}, " +
-                                "group=${event.individualGroup}, " +
-                                "number=${event.individualNumber}, " +
-                                "memo=${event.memo}"
-                    )
-                }
-
                 _uiState.value = _uiState.value.copy(
                     events = events
                 )
@@ -98,24 +84,100 @@ class CalendarViewModel(application: Application) :
         }
     }
 
+    // 일정 수정
+    // 실제 기록 수정 시 연결된 자동 생성 일정도 함께 갱신
+    fun updateEvent(
+        event: CalendarEvent,
+        eventDate: Long,
+        individualGroup: String,
+        individualNumber: Int?,
+        memo: String,
+        eventName: String = event.eventName
+    ) {
+        val safeGroup = individualGroup.trim()
+        val safeMemo = memo.trim()
+        val safeName = eventName.trim()
+
+        if (event.isScheduled && safeName.isBlank()) return
+
+        if (!event.isScheduled && safeGroup.isBlank()) return
+
+        viewModelScope.launch {
+            database.withTransaction {
+
+                val updatedAt = System.currentTimeMillis()
+
+                val updatedEvent = event.copy(
+                    eventName = safeName.ifBlank { event.eventName },
+                    eventDate = eventDate,
+                    individualGroup = safeGroup,
+                    individualNumber = individualNumber,
+                    memo = safeMemo,
+                    updatedAt = updatedAt
+                )
+
+                dao.updateEvent(updatedEvent)
+
+                // 예정 일정은 해당 일정만 수정
+                if (event.isScheduled) {
+                    return@withTransaction
+                }
+
+                // 실제 기록에 연결된 자동 생성 일정 조회
+                val scheduledEvents =
+                    dao.getScheduledEventsBySourceId(event.id)
+
+                scheduledEvents.forEach { scheduledEvent ->
+
+                    val typeId = scheduledEvent.customEventTypeId
+                        ?: return@forEach
+
+                    val customType =
+                        dao.getCustomEventTypeById(typeId)
+                            ?: return@forEach
+
+                    // 간격이 0이면 자동 생성 일정 제거
+                    if (customType.repeatIntervalDays <= 0) {
+                        dao.deleteEventById(scheduledEvent.id)
+                        return@forEach
+                    }
+
+                    val scheduledNumber =
+                        (individualNumber ?: 0) +
+                                if (customType.incrementNumber) 1 else 0
+
+                    dao.updateEvent(
+                        scheduledEvent.copy(
+                            eventName = customType.name,
+                            eventDate = eventDate +
+                                    customType.repeatIntervalDays,
+                            individualGroup = safeGroup,
+                            individualNumber = scheduledNumber,
+                            memo = safeMemo,
+                            updatedAt = updatedAt
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     // 커스텀 일정 종류 삭제
+// 커스텀 일정 종류 삭제
+    // 커스텀 일정 종류 삭제 — 타입과 그 타입의 스케줄만 제거, 부모(실제 기록)와 다른 타입 스케줄은 보존
     fun deleteCustomEventTypes(typeIds: List<Long>) {
         if (typeIds.isEmpty()) return
 
         viewModelScope.launch {
             database.withTransaction {
                 typeIds.distinct().forEach { typeId ->
-                    val sourceEventIds =
-                        dao.getSourceEventIdsByCustomEventTypeId(typeId)
-
+                    // 1) 이 타입이 만든 예정 일정만 삭제
                     dao.deleteScheduledEventsByCustomEventTypeId(typeId)
 
-                    if (sourceEventIds.isNotEmpty()) {
-                        dao.deleteActualEventsByIds(sourceEventIds)
-                    }
-
+                    // 2) 타입 정의 삭제
                     dao.deleteCustomEventTypeById(typeId)
                 }
+
             }
         }
     }
@@ -205,8 +267,6 @@ class CalendarViewModel(application: Application) :
         val safeMemo = memo.trim()
 
         if (safeGroup.isBlank()) return
-
-        // 등록일에 표시할 첫 번째 커스텀 일정명
 
         viewModelScope.launch {
             database.withTransaction {
