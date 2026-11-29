@@ -100,7 +100,8 @@ class CalendarViewModel(application: Application) :
 
         if (event.isScheduled && safeName.isBlank()) return
 
-        if (!event.isScheduled && safeGroup.isBlank()) return
+        // 실제 기록이라도 개체 정보가 없으면 메모 전용 일정이므로 메모만 있으면 허용
+        if (!event.isScheduled && safeGroup.isBlank() && safeMemo.isBlank()) return
 
         viewModelScope.launch {
             database.withTransaction {

@@ -60,8 +60,12 @@ fun CalendarScreen(
     }
 
     var menuExpanded by remember { mutableStateOf(false) }
-    var eventToDelete by remember { mutableStateOf<CalendarEvent?>(null) }
     var isCalendarExpanded by remember { mutableStateOf(true) }
+
+    // 일정 관련 다이얼로그 상태
+    var eventActionTarget by remember { mutableStateOf<CalendarEvent?>(null) }
+    var eventToEdit by remember { mutableStateOf<CalendarEvent?>(null) }
+    var eventToDelete by remember { mutableStateOf<CalendarEvent?>(null) }
 
     // 일정 보기 바텀시트
     var showDetailSheet by remember { mutableStateOf(false) }
@@ -153,7 +157,7 @@ fun CalendarScreen(
                     }
                 }
 
-                // 캘린더 영역 (9)
+                // 캘린더 영역
                 CalendarSection(
                     modifier = Modifier.weight(1f),
                     currentYear = state.currentYear,
@@ -171,19 +175,19 @@ fun CalendarScreen(
                     }
                 )
 
-                // 버튼 영역 (1)
+                // 버튼 영역
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 16.dp), // 위아래 여백
-                    horizontalArrangement = Arrangement.Center, // 가운데 정렬
+                        .padding(top = 8.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = { showAddDialog = true },
                         modifier = Modifier
-                            .fillMaxWidth(0.66f) // ★ 가로 크기를 2/3(66%)로 축소
-                            .height(52.dp)       // ★ 세로 높이 고정 (기존 fillMaxHeight 제거)
+                            .fillMaxWidth(0.66f)
+                            .height(52.dp)
                     ) {
                         Text("일정 추가")
                     }
@@ -204,7 +208,7 @@ fun CalendarScreen(
                     .fillMaxWidth()
                     .height(380.dp)
                     .padding(horizontal = 16.dp)
-                    .navigationBarsPadding()   // 바텀시트는 별도 윈도우라 유지
+                    .navigationBarsPadding()
             ) {
                 ScheduleDetailSection(
                     selectedDate = state.selectedDate,
@@ -214,13 +218,92 @@ fun CalendarScreen(
                         showAddDialog = true
                     },
                     onEventLongClick = { event ->
-                        eventToDelete = event
+                        // ★ 롱클릭 시 액션 선택 다이얼로그 띄우기
+                        eventActionTarget = event
                     }
                 )
             }
         }
     }
 
+    // ★ 액션 선택 다이얼로그 (수정 / 삭제)
+    eventActionTarget?.let { event ->
+        EventActionDialog(
+            event = event,
+            onDismiss = { eventActionTarget = null },
+            onEdit = {
+                eventToEdit = event
+                eventActionTarget = null
+            },
+            onDelete = {
+                eventToDelete = event
+                eventActionTarget = null
+            }
+        )
+    }
+
+    // ★ 일정 수정 다이얼로그
+    eventToEdit?.let { event ->
+        EditEventDialog(
+            event = event,
+            onDismiss = { eventToEdit = null },
+            onSave = { group, number, memo, name ->
+                viewModel.updateEvent(
+                    event = event,
+                    eventDate = event.eventDate,
+                    individualGroup = group,
+                    individualNumber = number,
+                    memo = memo,
+                    eventName = if (event.isScheduled) name else event.eventName
+                )
+                eventToEdit = null
+            }
+        )
+    }
+
+    // 일정 삭제 확인 다이얼로그
+    eventToDelete?.let { event ->
+        AlertDialog(
+            onDismissRequest = {
+                eventToDelete = null
+            },
+            containerColor = CalendarSurface,
+            title = {
+                Text(
+                    text = "일정 삭제",
+                    color = CalendarText,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "삭제하시겠습니까?",
+                    color = CalendarText
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteEvent(event)
+                        eventToDelete = null
+                    }
+                ) {
+                    Text("확인", color = CalendarAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        eventToDelete = null
+                    }
+                ) {
+                    Text("취소", color = CalendarSubText)
+                }
+            }
+        )
+    }
+
+    // 커스텀 일정 관련 다이얼로그들...
     if (showAddDialog) {
         AddEventDialog(
             customEventTypes = state.customEventTypes,
@@ -344,47 +427,6 @@ fun CalendarScreen(
                     onClick = {
                         showConfirmDeleteCustomTypesDialog = false
                         selectedCustomTypeIds.clear()
-                    }
-                ) {
-                    Text("취소", color = CalendarSubText)
-                }
-            }
-        )
-    }
-
-    eventToDelete?.let { event ->
-        AlertDialog(
-            onDismissRequest = {
-                eventToDelete = null
-            },
-            containerColor = CalendarSurface,
-            title = {
-                Text(
-                    text = "일정 삭제",
-                    color = CalendarText,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "삭제하시겠습니까?",
-                    color = CalendarText
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteEvent(event)
-                        eventToDelete = null
-                    }
-                ) {
-                    Text("확인", color = CalendarAccent)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        eventToDelete = null
                     }
                 ) {
                     Text("취소", color = CalendarSubText)

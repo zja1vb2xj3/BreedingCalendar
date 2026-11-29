@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
@@ -39,7 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -47,7 +50,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.breedingcalendar.data.entity.CalendarEvent
 import com.example.breedingcalendar.data.entity.CustomEventType
 import java.util.Calendar
-import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun ColumnScope.ScheduleDetailSection(
@@ -136,13 +138,11 @@ fun customDayDisplayText(event: CalendarEvent): String {
         .joinToString(" ")
 }
 
-
 @Composable
 fun EventItem(
     event: CalendarEvent,
     onLongClick: () -> Unit
 ) {
-    // ★ 5자 자르기 로직 제거 -> 원본 텍스트 그대로 사용
     val displayName = customDayDisplayText(event)
 
     val textColor = if (event.isScheduled) EventScheduledColor else EventRecordColor
@@ -152,7 +152,6 @@ fun EventItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            // ★ height -> heightIn(min) 으로 변경 (최소 높이만 보장, 길면 늘어남)
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(CalendarSurface)
@@ -165,7 +164,6 @@ fun EventItem(
                 onClick = {},
                 onLongClick = onLongClick
             )
-            // 상하 패딩을 약간 주어 텍스트가 여러 줄일 때 답답하지 않게 함
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -185,9 +183,165 @@ fun EventItem(
                 .weight(1f),
             color = textColor,
             fontWeight = FontWeight.Bold
-            // ★ maxLines = 1 / overflow = Ellipsis 제거 -> 줄바꿈 허용 (전체 표시)
         )
     }
+}
+
+// ★ 추가: 롱클릭 시 표시되는 액션 선택 다이얼로그
+@Composable
+fun EventActionDialog(
+    event: CalendarEvent,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CalendarSurface,
+        title = {
+            Text(
+                text = customDayDisplayText(event),
+                color = CalendarText,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Text(
+                text = "이 일정을 수정하거나 삭제할 수 있습니다.",
+                color = CalendarSubText,
+                fontSize = 13.sp
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onEdit) {
+                Text("수정", color = CalendarAccent)
+            }
+        },
+        dismissButton = {
+            Row(
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDelete) {
+                    Text("삭제", color = Color(0xFFE57373))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("취소", color = CalendarSubText)
+                }
+            }
+        }
+    )
+}
+
+// ★ 추가: 일정 수정 다이얼로그
+@Composable
+fun EditEventDialog(
+    event: CalendarEvent,
+    onDismiss: () -> Unit,
+    onSave: (
+        individualGroup: String,
+        individualNumber: Int?,
+        memo: String,
+        eventName: String
+    ) -> Unit
+) {
+    var eventName by remember(event.id) { mutableStateOf(event.eventName) }
+    var individualGroup by remember(event.id) { mutableStateOf(event.individualGroup) }
+    var individualNumberText by remember(event.id) {
+        mutableStateOf(event.individualNumber?.toString().orEmpty())
+    }
+    var memo by remember(event.id) { mutableStateOf(event.memo) }
+
+    val individualNumber = individualNumberText.toIntOrNull()
+
+    // ViewModel의 updateEvent 검증 로직과 일치시킴
+    val canSave = when {
+        // 자동 생성 스케줄: 일정 이름 필수
+        event.isScheduled -> eventName.isNotBlank()
+        // 실제 기록: 개체 구분 필수
+        individualGroup.isNotBlank() -> true
+        else -> memo.isNotBlank()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CalendarSurface,
+        title = {
+            Text(
+                text = "일정 수정",
+                color = CalendarText,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                // 자동 생성 스케줄은 '일정 이름' 수정 가능
+                if (event.isScheduled) {
+                    OutlinedTextField(
+                        value = eventName,
+                        onValueChange = { eventName = it },
+                        label = { Text("일정 이름") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                OutlinedTextField(
+                    value = individualGroup,
+                    onValueChange = { individualGroup = it },
+                    label = { Text("개체 구분") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = individualNumberText,
+                    onValueChange = { value ->
+                        if (value.isEmpty() || value.all { it.isDigit() }) {
+                            individualNumberText = value
+                        }
+                    },
+                    label = { Text("번호") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = memo,
+                    onValueChange = { memo = it },
+                    label = { Text("메모") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        individualGroup.trim(),
+                        individualNumber,
+                        memo.trim(),
+                        eventName.trim()
+                    )
+                },
+                enabled = canSave
+            ) {
+                Text("저장")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("취소", color = CalendarSubText)
+            }
+        }
+    )
 }
 
 @Composable
