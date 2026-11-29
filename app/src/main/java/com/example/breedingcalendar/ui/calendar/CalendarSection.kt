@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.breedingcalendar.data.entity.CalendarEvent
 import java.util.Calendar
-import java.util.GregorianCalendar
 import kotlin.math.abs
 
 val CalendarBackground = Color(0xFF121212)
@@ -55,8 +53,6 @@ fun CalendarSection(
     currentMonth: Int,
     selectedDate: Long,
     events: List<CalendarEvent>,
-    isExpanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
     onMoveMonth: (Int) -> Unit,
     onDateSelected: (Long) -> Unit
 ) {
@@ -119,15 +115,13 @@ fun CalendarSection(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // ★ 1. 이번 달 1일부터 시작하는 42칸(6주)의 실제 날짜(EpochDay) 배열 생성
+        // 이번 달 1일부터 시작하는 42칸(6주)의 실제 날짜(EpochDay) 배열 생성
         val calendarCells = remember(currentYear, currentMonth) {
             val firstDay = CalendarViewModel.dateToEpochDay(currentYear, currentMonth, 1)
             val firstWeekday = CalendarViewModel.epochDayToCalendar(firstDay).get(Calendar.DAY_OF_WEEK) - 1
 
-            // 이번 달 1일이 포함된 주의 '일요일' 날짜 구하기
             val startDateEpochDay = firstDay - firstWeekday
 
-            // 42일치 날짜 생성 (이전달, 이번달, 다음달 모두 포함됨)
             (0 until 42).map { index -> startDateEpochDay + index }
         }
 
@@ -148,7 +142,7 @@ fun CalendarSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .pointerInput(isExpanded, currentYear, currentMonth) {
+                .pointerInput(currentYear, currentMonth) {
                     var dragX = 0f
                     var dragY = 0f
                     val threshold = 60.dp.toPx()
@@ -164,16 +158,15 @@ fun CalendarSection(
                             change.consume()
                         },
                         onDragEnd = {
+                            // 좌우(X축) 스와이프만 월 이동으로 처리 (위아래 로직 제거)
                             if (abs(dragX) > abs(dragY) && abs(dragX) > threshold) {
                                 onMoveMonth(if (dragX < 0) 1 else -1)
-                            } else if (abs(dragY) > abs(dragX) && abs(dragY) > threshold) {
-                                onExpandedChange(dragY > 0)
                             }
                         }
                     )
                 }
         ) {
-            // ★ 2. 이번 달 날짜가 하나라도 포함된 주만 렌더링 (5주짜리 달 고려)
+            // 이번 달 날짜가 하나라도 포함된 주만 렌더링
             calendarCells
                 .chunked(7)
                 .filter { week ->
@@ -192,7 +185,6 @@ fun CalendarSection(
                             val day = calendar.get(Calendar.DAY_OF_MONTH)
                             val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK) - 1 // 0:일 ~ 6:토
 
-                            // ★ 3. 이번 달 여부 판단
                             val isCurrentMonth = calendar.get(Calendar.MONTH) == currentMonth
                             val isSelected = date == selectedDate
                             val isToday = date == todayEpochDay
@@ -226,7 +218,7 @@ fun CalendarSection(
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        // ★ 4. 이전/다음 달이면 날짜 색상을 어둡게(투명도) 처리
+                                        // 이전/다음 달이면 날짜 색상을 어둡게(투명도) 처리
                                         val dayTextColor = when {
                                             !isCurrentMonth -> CalendarSubText.copy(alpha = 0.3f)
                                             isToday -> Color.Black
@@ -245,8 +237,8 @@ fun CalendarSection(
 
                                     Spacer(modifier = Modifier.height(4.dp))
 
-                                    // 일정 표시 (이전/다음 달 일정도 보여주고 싶다면 그대로 두고, 숨기려면 isCurrentMonth 조건 추가)
-                                    if (isExpanded) {
+                                    // 일정 표시 (isExpanded 조건 없이 항상 표시)
+                                    if (dateEvents.isNotEmpty()) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -255,7 +247,7 @@ fun CalendarSection(
                                                 val eventTextColor = if (event.isScheduled) EventScheduledColor else EventRecordColor
                                                 val eventBorderColor = if (event.isScheduled) EventScheduledBorder else EventRecordBorder
 
-                                                // 이전/다음 달 일정은 흐리게 처리 (원치 않으시면 alpha 제거)
+                                                // 이전/다음 달 일정은 흐리게 처리
                                                 val alpha = if (isCurrentMonth) 1f else 0.3f
 
                                                 Box(
@@ -291,15 +283,6 @@ fun CalendarSection(
                                                 )
                                             }
                                         }
-                                    } else if (dateEvents.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .background(
-                                                    CalendarAccent.copy(alpha = if (isCurrentMonth) 1f else 0.3f),
-                                                    CircleShape
-                                                )
-                                        )
                                     }
                                 }
                             }

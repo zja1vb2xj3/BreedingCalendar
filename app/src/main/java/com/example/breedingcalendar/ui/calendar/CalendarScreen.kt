@@ -60,7 +60,7 @@ fun CalendarScreen(
     }
 
     var menuExpanded by remember { mutableStateOf(false) }
-    var isCalendarExpanded by remember { mutableStateOf(true) }
+    // isCalendarExpanded 상태 변수 제거됨
 
     // 일정 관련 다이얼로그 상태
     var eventActionTarget by remember { mutableStateOf<CalendarEvent?>(null) }
@@ -157,15 +157,13 @@ fun CalendarScreen(
                     }
                 }
 
-                // 캘린더 영역
+                // 캘린더 영역 (불필요한 isExpanded, onExpandedChange 제거)
                 CalendarSection(
                     modifier = Modifier.weight(1f),
                     currentYear = state.currentYear,
                     currentMonth = state.currentMonth,
                     selectedDate = state.selectedDate,
                     events = state.events,
-                    isExpanded = isCalendarExpanded,
-                    onExpandedChange = { isCalendarExpanded = it },
                     onMoveMonth = { amount ->
                         viewModel.moveMonth(amount)
                     },
@@ -218,7 +216,6 @@ fun CalendarScreen(
                         showAddDialog = true
                     },
                     onEventLongClick = { event ->
-                        // ★ 롱클릭 시 액션 선택 다이얼로그 띄우기
                         eventActionTarget = event
                     }
                 )
@@ -226,7 +223,7 @@ fun CalendarScreen(
         }
     }
 
-    // ★ 액션 선택 다이얼로그 (수정 / 삭제)
+    // 액션 선택 다이얼로그 (수정 / 삭제)
     eventActionTarget?.let { event ->
         EventActionDialog(
             event = event,
@@ -242,7 +239,7 @@ fun CalendarScreen(
         )
     }
 
-    // ★ 일정 수정 다이얼로그
+    // 일정 수정 다이얼로그
     eventToEdit?.let { event ->
         EditEventDialog(
             event = event,
@@ -303,7 +300,7 @@ fun CalendarScreen(
         )
     }
 
-    // 커스텀 일정 관련 다이얼로그들...
+    // 커스텀 일정 관련 다이얼로그들
     if (showAddDialog) {
         AddEventDialog(
             customEventTypes = state.customEventTypes,
