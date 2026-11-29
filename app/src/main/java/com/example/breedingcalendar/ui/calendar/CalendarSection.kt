@@ -60,8 +60,6 @@ fun CalendarSection(
     onMoveMonth: (Int) -> Unit,
     onDateSelected: (Long) -> Unit
 ) {
-    val density = LocalDensity.current
-
     Column(modifier = modifier) {
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -121,19 +119,16 @@ fun CalendarSection(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        // ★ 1. 이번 달 1일부터 시작하는 42칸(6주)의 실제 날짜(EpochDay) 배열 생성
         val calendarCells = remember(currentYear, currentMonth) {
             val firstDay = CalendarViewModel.dateToEpochDay(currentYear, currentMonth, 1)
             val firstWeekday = CalendarViewModel.epochDayToCalendar(firstDay).get(Calendar.DAY_OF_WEEK) - 1
-            val daysInMonth = GregorianCalendar(currentYear, currentMonth, 1).getActualMaximum(Calendar.DAY_OF_MONTH)
 
-            (0 until 42).map { index ->
-                val day = index - firstWeekday + 1
-                if (day in 1..daysInMonth) {
-                    CalendarViewModel.dateToEpochDay(currentYear, currentMonth, day)
-                } else {
-                    null
-                }
-            }
+            // 이번 달 1일이 포함된 주의 '일요일' 날짜 구하기
+            val startDateEpochDay = firstDay - firstWeekday
+
+            // 42일치 날짜 생성 (이전달, 이번달, 다음달 모두 포함됨)
+            (0 until 42).map { index -> startDateEpochDay + index }
         }
 
         val eventsByDate = remember(events) {
@@ -178,115 +173,133 @@ fun CalendarSection(
                     )
                 }
         ) {
-            // ★ 빈 주(공백 줄) 필터링: 5주짜리 달에서 아래 빈 공간 제거
+            // ★ 2. 이번 달 날짜가 하나라도 포함된 주만 렌더링 (5주짜리 달 고려)
             calendarCells
                 .chunked(7)
-                .filter { week -> week.any { it != null } }
+                .filter { week ->
+                    week.any { date ->
+                        CalendarViewModel.epochDayToCalendar(date).get(Calendar.MONTH) == currentMonth
+                    }
+                }
                 .forEach { week ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                     ) {
-                        week.forEachIndexed { index, date ->
+                        week.forEach { date ->
+                            val calendar = CalendarViewModel.epochDayToCalendar(date)
+                            val day = calendar.get(Calendar.DAY_OF_MONTH)
+                            val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK) - 1 // 0:일 ~ 6:토
+
+                            // ★ 3. 이번 달 여부 판단
+                            val isCurrentMonth = calendar.get(Calendar.MONTH) == currentMonth
+                            val isSelected = date == selectedDate
+                            val isToday = date == todayEpochDay
+                            val dateEvents = eventsByDate[date].orEmpty()
+
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                contentAlignment = Alignment.TopCenter // ★ 상단 정렬로 변경
+                                contentAlignment = Alignment.TopCenter
                             ) {
-                                if (date != null) {
-                                    val calendar = CalendarViewModel.epochDayToCalendar(date)
-                                    val day = calendar.get(Calendar.DAY_OF_MONTH)
-                                    val isSelected = date == selectedDate
-                                    val isToday = date == todayEpochDay
-                                    val dateEvents = eventsByDate[date].orEmpty()
-
-                                    Column(
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(1.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onDateSelected(date) }
+                                        .background(
+                                            if (isSelected) CalendarSelected else Color.Transparent
+                                        )
+                                        .padding(horizontal = 2.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Top
+                                ) {
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(1.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { onDateSelected(date) }
+                                            .size(28.dp)
                                             .background(
-                                                if (isSelected) CalendarSelected else Color.Transparent
-                                            )
-                                            .padding(horizontal = 2.dp, vertical = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Top
+                                                color = if (isToday) CalendarAccent else Color.Transparent,
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .background(
-                                                    color = if (isToday) CalendarAccent else Color.Transparent,
-                                                    shape = CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            androidx.compose.material3.Text(
-                                                text = day.toString(),
-                                                color = if (isToday) Color.Black
-                                                else if (index == 0) Color(0xFFE57373)
-                                                else if (index == 6) Color(0xFF64B5F6)
-                                                else CalendarText,
-                                                fontSize = 14.sp,
-                                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
-                                            )
+                                        // ★ 4. 이전/다음 달이면 날짜 색상을 어둡게(투명도) 처리
+                                        val dayTextColor = when {
+                                            !isCurrentMonth -> CalendarSubText.copy(alpha = 0.3f)
+                                            isToday -> Color.Black
+                                            dayOfWeek == 0 -> Color(0xFFE57373)
+                                            dayOfWeek == 6 -> Color(0xFF64B5F6)
+                                            else -> CalendarText
                                         }
 
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        androidx.compose.material3.Text(
+                                            text = day.toString(),
+                                            color = dayTextColor,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
 
-                                        if (isExpanded) {
-                                            Column(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                dateEvents.take(2).forEach { event ->
-                                                    val eventTextColor = if (event.isScheduled) EventScheduledColor else EventRecordColor
-                                                    val eventBorderColor = if (event.isScheduled) EventScheduledBorder else EventRecordBorder
+                                    Spacer(modifier = Modifier.height(4.dp))
 
-                                                    // ★★★ 일정 블럭의 높이를 20dp로 완벽히 고정 ★★★
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .height(20.dp) // 고정 높이
-                                                            .clip(RoundedCornerShape(5.dp))
-                                                            .border(0.7.dp, eventBorderColor, RoundedCornerShape(5.dp))
-                                                            .background(eventBorderColor.copy(alpha = 0.10f), RoundedCornerShape(5.dp)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        androidx.compose.material3.Text(
-                                                            text = calendarDayEventDisplayText(event),
-                                                            color = eventTextColor,
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            maxLines = 1, // ★ 무조건 1줄 제한
-                                                            overflow = TextOverflow.Ellipsis, // 넘치면 ... 처리
-                                                            textAlign = TextAlign.Center,
-                                                            lineHeight = 10.sp, // 줄 높이 최소화
-                                                            modifier = Modifier.padding(horizontal = 2.dp)
-                                                        )
-                                                    }
-                                                }
+                                    // 일정 표시 (이전/다음 달 일정도 보여주고 싶다면 그대로 두고, 숨기려면 isCurrentMonth 조건 추가)
+                                    if (isExpanded) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            dateEvents.take(2).forEach { event ->
+                                                val eventTextColor = if (event.isScheduled) EventScheduledColor else EventRecordColor
+                                                val eventBorderColor = if (event.isScheduled) EventScheduledBorder else EventRecordBorder
 
-                                                if (dateEvents.size > 2) {
+                                                // 이전/다음 달 일정은 흐리게 처리 (원치 않으시면 alpha 제거)
+                                                val alpha = if (isCurrentMonth) 1f else 0.3f
+
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(20.dp)
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .border(0.7.dp, eventBorderColor.copy(alpha = alpha), RoundedCornerShape(5.dp))
+                                                        .background(eventBorderColor.copy(alpha = 0.10f * alpha), RoundedCornerShape(5.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
                                                     androidx.compose.material3.Text(
-                                                        text = "...",
-                                                        color = CalendarSubText,
+                                                        text = calendarDayEventDisplayText(event),
+                                                        color = eventTextColor.copy(alpha = alpha),
                                                         fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                         textAlign = TextAlign.Center,
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        lineHeight = 10.sp,
+                                                        modifier = Modifier.padding(horizontal = 2.dp)
                                                     )
                                                 }
                                             }
-                                        } else if (dateEvents.isNotEmpty()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(5.dp)
-                                                    .background(CalendarAccent, CircleShape)
-                                            )
+
+                                            if (dateEvents.size > 2) {
+                                                androidx.compose.material3.Text(
+                                                    text = "...",
+                                                    color = CalendarSubText.copy(alpha = if (isCurrentMonth) 1f else 0.3f),
+                                                    fontSize = 9.sp,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
                                         }
+                                    } else if (dateEvents.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .background(
+                                                    CalendarAccent.copy(alpha = if (isCurrentMonth) 1f else 0.3f),
+                                                    CircleShape
+                                                )
+                                        )
                                     }
                                 }
                             }
